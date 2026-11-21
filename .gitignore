@@ -1,0 +1,31 @@
+# Build artifacts
+*.o
+*.o.*
+
+# Generated theme tables (rebuild with make)
+theme_builtins.h
+theme_builtins.h.tmp
+
+# Compiled binaries (scripts such as sx and theme-apply stay tracked)
+/dwm-6.8/dwm
+/dwm-6.8/dmenu-5.4/dmenu
+/dwm-6.8/dmenu-5.4/stest
+/dwm-6.8/herbe/herbe
+/dwm-6.8/sent/sent
+/dwm-6.8/slock/slock
+/dwm-6.8/st-0.9.3/st
+/dwm-6.8/dwmblocks/dwmblocks
+/dwm-6.8/net
+/dwm-6.8/blocks/battery/battery
+/dwm-6.8/blocks/net/net
+/dwm-6.8/blocks/spotify-notify/spotify-now
+/nopen/nopen
+/nopen/c
+/nsxiv/nsxiv
+/soap/soap
+/xhidecursor/xhidecursor
+
+# Editor / backup junk
+.nvimlog
+*.orig
+*~
