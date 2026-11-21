@@ -45,7 +45,9 @@ is set to 0 then animation playback is disabled.
 Play animations of multi-frame images.
 .TP
 .B "\-b"
-Do not show statusbar.
+Do not show statusbar. (The statusbar is hidden by default, see
+.B HIDE_BAR
+in config.h.)
 .TP
 .B "\-\-bar, \-\-no\-bar"
 Enables or disables statusbar.
@@ -484,6 +486,13 @@ Color of the bar foreground. Defaults to window.foreground
 .TP
 .B mark.foreground
 Color of the mark foreground. Defaults to window.foreground
+.TP
+.B highlight.foreground
+Color of the outline around the selected thumbnail. Defaults to white
+.TP
+.B window.alpha
+Opacity of the window (and statusbar) background, 0 (fully transparent) to
+255 (opaque, default). Needs a compositing manager. Images stay opaque
 .TP
 Please see xrdb(1) on how to change them.
 .LP

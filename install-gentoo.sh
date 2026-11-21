@@ -255,7 +255,7 @@ EOF
 }
 
 install_fontconfig() {
-	local src="${ROOT}/fontconfig/10-nerd-symbols.conf"
+	local src="${ROOT}/fonts/fontconfig/10-nerd-symbols.conf"
 	local dest=/etc/fonts/conf.d/10-nerd-symbols.conf
 	[[ -f "${src}" ]] || die "missing ${src}"
 	log "install ${dest}"
@@ -348,7 +348,7 @@ compile_blocks() {
 }
 
 compile_nopen() {
-	local dir="${ROOT}/dwm-6.8/nopen"
+	local dir="${ROOT}/nopen"
 	log "compile nopen"
 	run clang -std=c23 -Wall -Wextra -pedantic -O2 -o "${dir}/nopen" "${dir}/main.c" -lmagic
 	install_bin "${dir}/nopen" nopen
@@ -412,10 +412,10 @@ install_nvim() {
 	as_root chown -R "${TARGET_USER}:${TARGET_USER}" "${dest}" \
 		"${TARGET_HOME}/.local/state/nvim"
 
-	if [[ -f "${dest}/init.vim" ]] && ! cmp -s "${ROOT}/init.vim" "${dest}/init.vim"; then
+	if [[ -f "${dest}/init.vim" ]] && ! cmp -s "${ROOT}/nvim/init.vim" "${dest}/init.vim"; then
 		as_root cp -a "${dest}/init.vim" "${dest}/init.vim.bak.$(date +%Y%m%d%H%M%S)"
 	fi
-	as_root cp "${ROOT}/init.vim" "${dest}/init.vim"
+	as_root cp "${ROOT}/nvim/init.vim" "${dest}/init.vim"
 	as_root cp "${ROOT}/nvim/after/ftplugin/c.vim" "${dest}/after/ftplugin/c.vim"
 	as_root cp "${ROOT}/nvim/after/ftplugin/cpp.vim" "${dest}/after/ftplugin/cpp.vim"
 	as_root cp "${ROOT}/nvim/lsp/clangd.lua" "${dest}/lsp/clangd.lua"
@@ -461,7 +461,7 @@ if (( ! DEPS_ONLY )); then
 		"${ROOT}/dwm-6.8/config.def.h" \
 		"${ROOT}/dwm-6.8/dmenu-5.4/config.h" \
 		"${ROOT}/dwm-6.8/st-0.9.3/config.h" \
-		"${ROOT}/dwm-6.8/nsxiv/config.h" \
+		"${ROOT}/nsxiv/config.h" \
 		"${ROOT}/dwm-6.8/slock/config.h" \
 		"${ROOT}/dwm-6.8/sent/config.h" \
 		"${ROOT}/dwm-6.8/herbe/config.h"
@@ -473,12 +473,13 @@ if (( ! DEPS_ONLY )); then
 	make_install "${ROOT}/dwm-6.8/st-0.9.3"
 	make_install "${ROOT}/dwm-6.8"
 	compile_blocks
+	make_install "${ROOT}/dwm-6.8/dwmblocks"
 	make_install "${ROOT}/dwm-6.8/herbe"
 	# Binary still lands in ${PREFIX}/bin; support files under ${PREFIX}/{lib,share}.
-	as_root make -C "${ROOT}/dwm-6.8/mons" PREFIX="${PREFIX}" install
+	as_root make -C "${ROOT}/mons" PREFIX="${PREFIX}" install
 	BUILT+=("mons")
 	compile_nopen
-	make_install "${ROOT}/dwm-6.8/nsxiv"
+	make_install "${ROOT}/nsxiv"
 	make_install "${ROOT}/dwm-6.8/slock"
 	make_install "${ROOT}/dwm-6.8/sent"
 	compile_soap

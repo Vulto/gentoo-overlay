@@ -18,8 +18,8 @@
 #include <X11/extensions/Xrender.h>
 #include <X11/Xft/Xft.h>
 
-#include "../drw.h"
-#include "../util.h"
+#include "drw.h"
+#include "util.h"
 
 /* macros */
 #define INTERSECT(x,y,w,h,r)  (MAX(0, MIN((x)+(w),(r).x_org+(r).width)  - MAX((x),(r).x_org)) \
@@ -65,7 +65,7 @@ static int depth;
 static Colormap cmap;
 
 #include "config.h"
-#include "../theme.h"
+#include "theme.h"
 
 static Theme dmenutheme;
 
@@ -733,7 +733,7 @@ setup(void)
 #endif
 	/* init appearance */
 	for (j = 0; j < SchemeLast; j++)
-		scheme[j] = drw_scm_create(drw, colors[j], alphas[j], 2);
+		scheme[j] = drw_scm_create(drw, colors[j], 2, alphas[j]);
 
 	clip = XInternAtom(dpy, "CLIPBOARD",   False);
 	utf8 = XInternAtom(dpy, "UTF8_STRING", False);
@@ -831,7 +831,7 @@ usage(void)
 }
 
 int
-dmenu_main(int argc, char *argv[])
+main(int argc, char *argv[])
 {
 	XWindowAttributes wa;
 	int i, fast = 0;

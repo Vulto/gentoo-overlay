@@ -2,7 +2,13 @@
 
 A daily-driver **X11 desktop** built around patched suckless software. Almost
 every binary is compiled from this tree and installed to `/usr/local/bin`.
-Shared live themes keep dwm, st, herbe, and Neovim in sync.
+Shared live themes keep dwm, dmenu, herbe, and dwmblocks in sync.
+
+`dwm` is a standalone window manager. dmenu, herbe, and the status bar are
+separate binaries that read the same `dwm-6.8/themes/` files. The tree still
+vendors `st-0.9.3` (the older suckless terminal); the machine currently runs
+the siduck `st` fork from a different directory, which is not part of this
+repo.
 
 On Gentoo:
 
@@ -15,23 +21,23 @@ sx
 
 | Path | Role |
 | --- | --- |
-| `dwm-6.8/` | `dwm` + `config.h` + `theme.h` + `theme-apply` |
-| `dwm-6.8/dmenu-5.4/` | Application launcher (linked into `dwm`) |
-| `dwm-6.8/st-0.9.3/` | Terminal (linked into `dwm`) |
-| `dwm-6.8/blocks/` | Bar helpers: `battery`, `net`, `spotify-notify` |
+| `dwm-6.8/` | standalone `dwm` + `config.h` + `theme.h` + `theme-apply` |
+| `dwm-6.8/dmenu-5.4/` | Application launcher |
+| `dwm-6.8/st-0.9.3/` | Vendored suckless terminal (not the siduck fork in use) |
+| `dwm-6.8/dwmblocks/` | Current status bar (systray, popups, block headers) |
+| `dwm-6.8/blocks/` | Older bar helpers: `battery`, `net`, `spotify-notify` |
 | `dwm-6.8/herbe/` | Notifications |
-| `dwm-6.8/mons/` | xrandr helper (autostart `-s`) |
-| `dwm-6.8/nopen/` | MIME opener (`libmagic`) |
-| `dwm-6.8/nsxiv/` | Image viewer |
 | `dwm-6.8/slock/` | Screen locker (setuid, Imlib2 blur) |
 | `dwm-6.8/sent/` | Plaintext slide deck |
+| `mons/` | xrandr helper (autostart `-s`) |
+| `nopen/` | MIME opener (`libmagic`) |
+| `nsxiv/` | Image viewer |
 | `soap/` | Regex `xdg-open` replacement (opt-in, invasive) |
 | `sx/` | `startx` replacement |
 | `xhidecursor/` | Hide the cursor on keypress |
-| `fontconfig/` | Reject Unifont Sample; weak Nerd Font fallback |
+| `fonts/fontconfig/` | Reject Unifont Sample; weak Nerd Font fallback |
 | `fonts/Terminus.zip` | Terminess Nerd Font (patched Terminus) |
-| `init.vim` | Neovim config (follows the dwm theme) |
-| `nvim/` | Extra Neovim files (`after/`, `lsp/`) |
+| `nvim/` | Neovim `init.vim` plus `after/` and `lsp/` (older vim config) |
 | `install-gentoo.sh` | Emerge dependencies and install everything |
 
 ## Icons
@@ -41,7 +47,7 @@ Fonts and geometry for dwm, st, dmenu, herbe, and slock live in
 dwm and dmenu also list Font Awesome as fallbacks so status icons render.
 st takes a single `FONT_ST` string — do not put commas in it.
 
-`fontconfig/10-nerd-symbols.conf` rejects **Unifont Sample** (it claims
+`fonts/fontconfig/10-nerd-symbols.conf` rejects **Unifont Sample** (it claims
 the whole Private Use Area and draws empty boxes).
 
 To pick an icon later:
@@ -58,8 +64,9 @@ The Neovim appicon is `` (`linux-neovim`).
 
 Colors live in `dwm-6.8/themes/` as `key=value` files. That directory is
 the only place to edit hex values. `make` in `dwm-6.8` embeds those files
-into dwm, st, dmenu, and herbe. Super+t still cycles which compiled theme
-is active (`~/.config/dwm/current`).
+into dwm; dmenu, herbe, and dwmblocks generate their own `theme_builtins.h`
+from the same files. Super+t still cycles which compiled theme is active
+(`~/.config/dwm/current`).
 
 ```
 edit themes/papercolor  →  make  →  install / restart
@@ -234,7 +241,7 @@ files go to `/usr/local/lib/libshlist`; the binary is still
 
 ### nopen
 
-MIME opener via `libmagic`. Mappings in `dwm-6.8/nopen/config.h`:
+MIME opener via `libmagic`. Mappings in `nopen/config.h`:
 
 | Kind | Program |
 | --- | --- |
@@ -281,14 +288,18 @@ Hides the pointer on keypress, shows it on mouse motion. Needs
 
 ### Neovim
 
-`init.vim` is the config used on this machine, with paths resolved at
-runtime (`stdpath('state')/undo`, `~/.config/dwm/...`) so it works for any
-user and as a system-wide `sysinit.vim`. Extra files live under `nvim/`.
+`nvim/init.vim` is the older vim-script config shipped in this repo. It
+resolves paths at runtime (`stdpath('state')/undo`, `~/.config/dwm/...`)
+and can be used as a system-wide `sysinit.vim`. Extra files live under
+`nvim/after/` and `nvim/lsp/`.
 
-It follows the dwm theme, draws a custom statusline, and enables clangd +
-treesitter for C. Undo files go to `stdpath('state')/undo`
-(`~/.local/state/nvim/undo` for a normal user). To load it for every account,
-copy `init.vim` to `/etc/xdg/nvim/sysinit.vim`.
+The machine currently uses a separate Neovim setup (`init.lua` + lazy.nvim
+in `~/.config/nvim`), which is not part of this repository.
+
+The older `init.vim` follows the dwm theme, draws a custom statusline, and
+enables clangd + treesitter for C. Undo files go to `stdpath('state')/undo`.
+To load it for every account, copy `nvim/init.vim` to
+`/etc/xdg/nvim/sysinit.vim`.
 
 ## External programs
 
@@ -377,20 +388,21 @@ make -C sx PREFIX=/usr/local install
 make -C dwm-6.8/dmenu-5.4 && doas make -C dwm-6.8/dmenu-5.4 install
 make -C dwm-6.8/st-0.9.3 && doas make -C dwm-6.8/st-0.9.3 install
 make -C dwm-6.8 && doas make -C dwm-6.8 install
+make -C dwm-6.8/dwmblocks && doas make -C dwm-6.8/dwmblocks install
 make -C dwm-6.8/herbe && doas make -C dwm-6.8/herbe install
-make -C dwm-6.8/mons PREFIX=/usr/local install
-make -C dwm-6.8/nsxiv && doas make -C dwm-6.8/nsxiv install
+make -C mons PREFIX=/usr/local install
+make -C nsxiv && doas make -C nsxiv install
 make -C dwm-6.8/slock && doas make -C dwm-6.8/slock install
 make -C dwm-6.8/sent && doas make -C dwm-6.8/sent install
-clang -std=c23 -Wall -o nopen dwm-6.8/nopen/main.c -lmagic
+clang -std=c23 -Wall -o nopen nopen/main.c -lmagic
 doas install -m755 nopen /usr/local/bin/nopen
 ```
 
-Edit `dwm-6.8/config.h` for dwm, st, dmenu, herbe, slock, and the bar.
-`make` links one `dwm`. Super+Return forks `st_main`, Super+d forks
-`dmenu_main`, and the bar updates inside dwm. Child `config.h` files
-are two-line wrappers. After a good `make`, `config.h` is copied to
-`config.def.h`.
+Edit `dwm-6.8/config.h` for dwm, and the sibling `config.h` files for
+dmenu, herbe, slock, and sent. Themes are edited in `dwm-6.8/themes/`,
+then each of dwm, dmenu, herbe, and dwmblocks is rebuilt. Super+Return
+spawns `st`, Super+d runs `dmenu_run`, and the bar is the standalone
+`dwmblocks` binary.
 
 ## Caveats
 

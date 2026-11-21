@@ -505,6 +505,7 @@ void img_render(img_t *img)
 fallback:
 		imlib_render_image_part_on_drawable_at_size(sx, sy, sw, sh, dx, dy, dw, dh);
 	}
+	win_opaque(win, dx, dy, dw, dh); /* images stay opaque on ARGB visual */
 	img->dirty = false;
 }
 

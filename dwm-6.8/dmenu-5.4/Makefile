@@ -14,12 +14,28 @@ all: dmenu stest
 config.h:
 	cp config.def.h $@
 
-../theme_builtins.h:
-	${MAKE} -C .. theme_builtins.h
+THEME_FILES = $(wildcard ../themes/*)
 
-dmenu.o: ../theme.h ../theme_builtins.h
+theme_builtins.h: ${THEME_FILES}
+	@set -e; \
+	{ \
+		echo '/* generated from themes/ — do not edit */'; \
+		echo '#ifndef THEME_BUILTINS_H'; \
+		echo '#define THEME_BUILTINS_H'; \
+		echo 'static const struct { const char *name; const char *body; } theme_builtins[] = {'; \
+		for f in ${THEME_FILES}; do \
+			name=$${f##*/}; \
+			echo "	{ \"$$name\","; \
+			sed 's/\\/\\\\/g; s/"/\\"/g; s/.*/		"&\\n"/' "$$f"; \
+			echo '	},'; \
+		done; \
+		echo '};'; \
+		echo '#endif'; \
+	} > $@.tmp && mv $@.tmp $@
 
-$(OBJ): arg.h config.h config.mk drw.h ../config.h
+dmenu.o: ../theme.h theme_builtins.h
+
+$(OBJ): arg.h config.h config.mk drw.h
 
 dmenu: dmenu.o drw.o util.o
 	$(CC) -o $@ dmenu.o drw.o util.o $(LDFLAGS)
@@ -28,7 +44,7 @@ stest: stest.o
 	$(CC) -o $@ stest.o $(LDFLAGS)
 
 clean:
-	rm -f dmenu stest $(OBJ) dmenu-$(VERSION).tar.gz
+	rm -f dmenu stest $(OBJ) theme_builtins.h theme_builtins.h.tmp dmenu-$(VERSION).tar.gz
 
 dist: clean
 	mkdir -p dmenu-$(VERSION)

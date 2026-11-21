@@ -1,4 +1,4 @@
-/* Single binary: the WM. st/dmenu run via fork from dwm; the bar is in-process. */
+/* dwm entry point. st and dmenu are separate programs. */
 
 int dwm_main(int argc, char **argv);
 

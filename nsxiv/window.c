@@ -40,6 +40,7 @@
 #endif
 
 #define RES_CLASS "Nsxiv"
+#define WIN_ALPHA_RES "Nsxiv.window.alpha"
 #define INIT_ATOM_(atom) \
 	atoms[ATOM_##atom] = XInternAtom(e->dpy, #atom, False);
 
@@ -92,11 +93,39 @@ static void xft_alloc_color(const win_env_t *e, const char *name, XftColor *col)
 }
 #endif /* HAVE_LIBFONTS */
 
-static void win_alloc_color(const win_env_t *e, const char *name, XColor *col)
+/* premultiplied ARGB pixel (only meaningful for the 32-bit visual) */
+static unsigned long win_argb_pixel(unsigned short r, unsigned short g,
+                                    unsigned short b, int a)
+{
+	return ((unsigned long)a << 24) |
+	       ((unsigned long)((r >> 8) * a / 255) << 16) |
+	       ((unsigned long)((g >> 8) * a / 255) << 8) |
+	       (unsigned long)((b >> 8) * a / 255);
+}
+
+static void win_alloc_color(const win_t *win, const char *name, XColor *col, int alpha)
 {
 	XColor screen;
-	if (!XAllocNamedColor(e->dpy, e->cmap, name, &screen, col))
+	if (!XAllocNamedColor(win->env.dpy, win->env.cmap, name, &screen, col))
 		error(EXIT_FAILURE, 0, "Error allocating color '%s'", name);
+	if (win->argb)
+		col->pixel = win_argb_pixel(col->red, col->green, col->blue, alpha);
+}
+
+/* try to switch to a 32-bit ARGB TrueColor visual, so that the window
+ * background can be translucent. returns false if there is none. */
+static bool win_init_argb(win_t *win)
+{
+	XVisualInfo vi;
+	win_env_t *e = &win->env;
+
+	if (!XMatchVisualInfo(e->dpy, e->scr, 32, TrueColor, &vi) ||
+	    vi.red_mask != 0xff0000 || vi.green_mask != 0xff00 || vi.blue_mask != 0xff)
+		return false;
+	e->vis = vi.visual;
+	e->depth = 32;
+	e->cmap = XCreateColormap(e->dpy, RootWindow(e->dpy, e->scr), e->vis, AllocNone);
+	return true;
 }
 
 static const char *win_res(XrmDatabase db, const char *name, const char *def)
@@ -117,8 +146,9 @@ static const char *win_res(XrmDatabase db, const char *name, const char *def)
 void win_init(win_t *win)
 {
 	win_env_t *e;
-	const char *win_bg, *win_fg, *mrk_fg;
-	char *res_man;
+	const char *win_bg, *win_fg, *mrk_fg, *hl_fg, *alpha_str;
+	char *res_man, *end;
+	long alpha;
 	XrmDatabase db;
 #if HAVE_LIBFONTS
 	const char *bar_fg, *bar_bg, *f;
@@ -146,18 +176,41 @@ void win_init(win_t *win)
 	res_man = XResourceManagerString(e->dpy);
 	db = res_man == NULL ? NULL : XrmGetStringDatabase(res_man);
 
+	win->alpha = MAX(0, MIN(WIN_ALPHA, 255));
+	if ((alpha_str = win_res(db, WIN_ALPHA_RES, NULL)) != NULL) {
+		alpha = strtol(alpha_str, &end, 0);
+		if (*end != '\0' || alpha < 0 || alpha > 255)
+			error(0, 0, "Invalid %s '%s' (expected 0-255)", WIN_ALPHA_RES, alpha_str);
+		else
+			win->alpha = alpha;
+	}
+	if (win->alpha < 255) {
+		if (win_init_argb(win))
+			win->argb = true;
+		else
+			win->alpha = 255; /* no ARGB visual: stay opaque */
+	}
+
 	win_bg = win_res(db, WIN_BG[0], WIN_BG[1] ? WIN_BG[1] : "white");
 	win_fg = win_res(db, WIN_FG[0], WIN_FG[1] ? WIN_FG[1] : "black");
 	mrk_fg = win_res(db, MARK_FG[0], MARK_FG[1] ? MARK_FG[1] : win_fg);
-	win_alloc_color(e, win_bg, &win->win_bg);
-	win_alloc_color(e, win_fg, &win->win_fg);
-	win_alloc_color(e, mrk_fg, &win->mrk_fg);
+	hl_fg  = win_res(db, HL_FG[0], HL_FG[1] ? HL_FG[1] : "white");
+	win_alloc_color(win, win_bg, &win->win_bg, win->alpha);
+	win_alloc_color(win, win_fg, &win->win_fg, 255);
+	win_alloc_color(win, mrk_fg, &win->mrk_fg, 255);
+	win_alloc_color(win, hl_fg, &win->hl_fg, 255);
 
 #if HAVE_LIBFONTS
 	bar_bg = win_res(db, BAR_BG[0], BAR_BG[1] ? BAR_BG[1] : win_bg);
 	bar_fg = win_res(db, BAR_FG[0], BAR_FG[1] ? BAR_FG[1] : win_fg);
 	xft_alloc_color(e, bar_bg, &win->bar_bg);
 	xft_alloc_color(e, bar_fg, &win->bar_fg);
+	if (win->argb) {
+		win->bar_bg.pixel = win_argb_pixel(win->bar_bg.color.red, win->bar_bg.color.green,
+		                                   win->bar_bg.color.blue, win->alpha);
+		win->bar_fg.pixel = win_argb_pixel(win->bar_fg.color.red, win->bar_fg.color.green,
+		                                   win->bar_fg.color.blue, 255);
+	}
 
 	f = win_res(db, BAR_FONT[0], BAR_FONT[1] ? BAR_FONT[1] : "monospace-8");
 	win_init_font(e, f);
@@ -246,10 +299,11 @@ void win_open(win_t *win)
 
 	attrs.colormap = e->cmap;
 	attrs.border_pixel = 0;
+	attrs.background_pixel = win->win_bg.pixel;
 
 	win->xwin = XCreateWindow(e->dpy, parent, win->x, win->y, win->w, win->h, 0,
 	                          e->depth, InputOutput, e->vis,
-	                          CWColormap | CWBorderPixel, &attrs);
+	                          CWColormap | CWBorderPixel | CWBackPixel, &attrs);
 	if (win->xwin == None)
 		error(EXIT_FAILURE, 0, "Error creating X window");
 
@@ -348,6 +402,8 @@ CLEANUP void win_close(win_t *win)
 #if HAVE_LIBFONTS
 	XftFontClose(win->env.dpy, font);
 #endif
+	if (win->argb)
+		XFreeColormap(win->env.dpy, win->env.cmap);
 	XDestroyWindow(win->env.dpy, win->xwin);
 	XCloseDisplay(win->env.dpy);
 }
@@ -410,6 +466,20 @@ void win_clear(win_t *win)
 	}
 	XSetForeground(e->dpy, gc, win->win_bg.pixel);
 	XFillRectangle(e->dpy, win->buf.pm, gc, 0, 0, win->buf.w, win->buf.h);
+}
+
+/* force region of the buffer pixmap to be fully opaque (only touches the
+ * alpha channel), e.g. after imlib2 rendered an image there */
+void win_opaque(win_t *win, int x, int y, int w, int h)
+{
+	win_env_t *e = &win->env;
+
+	if (!win->argb || w <= 0 || h <= 0)
+		return;
+	XSetForeground(e->dpy, gc, 0xff000000UL);
+	XSetPlaneMask(e->dpy, gc, 0xff000000UL);
+	XFillRectangle(e->dpy, win->buf.pm, gc, x, y, w, h);
+	XSetPlaneMask(e->dpy, gc, AllPlanes);
 }
 
 #if HAVE_LIBFONTS

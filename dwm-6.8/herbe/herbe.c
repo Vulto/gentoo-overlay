@@ -12,7 +12,7 @@
 #include <semaphore.h>
 
 #include "config.h"
-#include "../theme.h"
+#include "theme.h"
 
 #define EXIT_ACTION 0
 #define EXIT_FAIL 1

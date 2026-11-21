@@ -7,16 +7,27 @@ static const int WIN_HEIGHT = 720;
 /* colors and font can be overwritten via X resource properties.
  * See nsxiv(1), X(7) section Resources and xrdb(1) for more information.
  *                                      X resource            value (NULL == default) */
-static const char *WIN_BG[]   = { "Nsxiv.window.background",   "white" };
-static const char *WIN_FG[]   = { "Nsxiv.window.foreground",   "black" };
+static const char *WIN_BG[]   = { "Nsxiv.window.background",   "black" };
+static const char *WIN_FG[]   = { "Nsxiv.window.foreground",   "white" };
 static const char *MARK_FG[]  = { "Nsxiv.mark.foreground",      NULL };
+/* color of the outline around the selected thumbnail (thumbnail mode) */
+static const char *HL_FG[]    = { "Nsxiv.highlight.foreground", "white" };
+
+/* window background opacity: 0 (fully transparent) to 255 (fully opaque).
+ * Overwritten via X resource `Nsxiv.window.alpha`. Images stay opaque; only
+ * the window background (and statusbar background) becomes translucent.
+ * Values below 255 need a 32-bit ARGB visual and a running compositor
+ * (e.g. picom). Falls back to an opaque window if no such visual exists.
+ * 255 == stock behavior.
+ */
+static const int WIN_ALPHA = 0xc0;
 #if HAVE_LIBFONTS
 static const char *BAR_BG[]   = { "Nsxiv.bar.background",       NULL };
 static const char *BAR_FG[]   = { "Nsxiv.bar.foreground",       NULL };
 static const char *BAR_FONT[] = { "Nsxiv.bar.font",            "xos4 terminus" };
 
 /* if true, statusbar appears on top of the window */
-static const bool TOP_STATUSBAR = true;
+static const bool TOP_STATUSBAR = false;
 #endif /* HAVE_LIBFONTS */
 
 #endif
@@ -70,6 +81,11 @@ static const bool ANTI_ALIAS = false;
  */
 static const bool ALPHA_LAYER = true;
 
+/* if true, the statusbar is hidden at startup,
+ * toggled with 'b' key binding (overwritten via `--bar` / `--no-bar` option)
+ */
+static const bool HIDE_BAR = true;
+
 /* list of whitelisted/blacklisted directory for thumbnail cache
  * (overwritten via --cache-{allow,deny} option).
  * see THUMBNAIL CACHING section in nsxiv(1) manpage for more details.
@@ -85,7 +101,12 @@ static const bool TNS_FILTERS_IS_BLACKLIST = false;
 static const int thumb_sizes[] = { 32, 64, 96, 128, 160 };
 
 /* thumbnail size at startup, index into thumb_sizes[]: */
-static const int THUMB_SIZE = 15;
+static const int THUMB_SIZE = 25;
+
+/* width (in pixels) of the outline drawn around the selected thumbnail,
+ * its color is set by HL_FG above (max. effective width is bw + 3)
+ */
+static const int TNS_HL_WIDTH = 1;
 
 #endif
 #ifdef INCLUDE_MAPPINGS_CONFIG
@@ -99,17 +120,22 @@ static const KeySym KEYHANDLER_ABORT = XK_Escape;
 /* keyboard mappings for image and thumbnail mode: */
 static const keymap_t keys[] = {
 	/* modifiers    key               function              argument */
+	{ 0,            XK_a,             i_toggle_antialias,   None },
+	{ ControlMask,  XK_a,             i_toggle_animation,   None },
+	{ 0,            XK_A,             i_toggle_alpha,       None },
+	{ 0,            XK_b,             g_toggle_bar,         None },
+	{ 0,            XK_D,             g_remove_image,       None },
+	{ 0,            XK_e,             i_fit_to_win,         SCALE_WIDTH },
+	{ 0,            XK_E,             i_fit_to_win,         SCALE_HEIGHT },
+	{ 0,            XK_f,             g_toggle_fullscreen,  None },
+	{ 0,            XK_g,             g_first,              None },
+	{ 0,            XK_G,             g_n_or_last,          None },
+	{ ControlMask,  XK_h,             g_scroll_screen,      DIR_LEFT },
 	{ 0,            XK_q,             g_quit,               0 },
 	{ 0,            XK_w,             g_pick_quit,          0 },
 	{ 0,            XK_Return,        g_switch_mode,        None },
-	{ 0,            XK_f,             g_toggle_fullscreen,  None },
-	{ 0,            XK_b,             g_toggle_bar,         None },
 	{ ControlMask,  XK_x,             g_prefix_external,    None },
-	{ 0,            XK_g,             g_first,              None },
-	{ 0,            XK_G,             g_n_or_last,          None },
 	{ 0,            XK_r,             g_reload_image,       None },
-	{ 0,            XK_D,             g_remove_image,       None },
-	{ ControlMask,  XK_h,             g_scroll_screen,      DIR_LEFT },
 	{ ControlMask,  XK_Left,          g_scroll_screen,      DIR_LEFT },
 	{ ControlMask,  XK_j,             g_scroll_screen,      DIR_DOWN },
 	{ ControlMask,  XK_Down,          g_scroll_screen,      DIR_DOWN },
@@ -144,7 +170,6 @@ static const keymap_t keys[] = {
 	{ 0,            XK_l,             t_move_sel,           DIR_RIGHT },
 	{ 0,            XK_Right,         t_move_sel,           DIR_RIGHT },
 	{ 0,            XK_R,             t_reload_all,         None },
-
 	{ 0,            XK_n,             i_navigate,           +1 },
 	{ 0,            XK_n,             i_scroll_to_edge,     DIR_LEFT | DIR_UP },
 	{ 0,            XK_space,         i_navigate,           +1 },
@@ -156,8 +181,6 @@ static const keymap_t keys[] = {
 	{ ControlMask,  XK_6,             i_alternate,          None },
 	{ ControlMask,  XK_n,             i_navigate_frame,     +1 },
 	{ ControlMask,  XK_p,             i_navigate_frame,     -1 },
-	{ ControlMask,  XK_space,         i_toggle_animation,   None },
-	{ ControlMask,  XK_a,             i_toggle_animation,   None },
 	{ 0,            XK_h,             i_scroll,             DIR_LEFT },
 	{ 0,            XK_Left,          i_scroll,             DIR_LEFT },
 	{ 0,            XK_j,             i_scroll,             DIR_DOWN },
@@ -175,15 +198,11 @@ static const keymap_t keys[] = {
 	{ 0,            XK_w,             i_fit_to_win,         SCALE_DOWN },
 	{ 0,            XK_W,             i_fit_to_win,         SCALE_FIT },
 	{ 0,            XK_F,             i_fit_to_win,         SCALE_FILL },
-	{ 0,            XK_e,             i_fit_to_win,         SCALE_WIDTH },
-	{ 0,            XK_E,             i_fit_to_win,         SCALE_HEIGHT },
 	{ 0,            XK_less,          i_rotate,             DEGREE_270 },
 	{ 0,            XK_greater,       i_rotate,             DEGREE_90 },
 	{ 0,            XK_question,      i_rotate,             DEGREE_180 },
 	{ 0,            XK_bar,           i_flip,               FLIP_HORIZONTAL },
 	{ 0,            XK_underscore,    i_flip,               FLIP_VERTICAL },
-	{ 0,            XK_a,             i_toggle_antialias,   None },
-	{ 0,            XK_A,             i_toggle_alpha,       None },
 	{ 0,            XK_s,             i_slideshow,          None },
 };
 

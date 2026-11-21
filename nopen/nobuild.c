@@ -19,11 +19,11 @@ void Link(void) {
 }
 
 void Install(void) {
-    CMD("sudo", "cp", "-f", BIN, PREFIX);
+    CMD("doas", "cp", "-f", BIN, PREFIX);
 }
 
 void Wipe(void) {
-    CMD("sudo", "rm", "-v", PREFIX""BIN);
+    CMD("doas", "rm", "-v", PREFIX""BIN);
     CMD("rm", BIN, "c.old");
 }
 

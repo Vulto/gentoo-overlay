@@ -12,7 +12,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "theme_builtins.h"
+/* Computed include: search -I and the program directory, not this file's folder. */
+#ifndef THEME_BUILTINS_HEADER
+#define THEME_BUILTINS_HEADER "theme_builtins.h"
+#endif
+#include THEME_BUILTINS_HEADER
 
 #define THEME_MAX 32
 #define THEME_KEY 32

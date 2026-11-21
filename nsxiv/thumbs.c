@@ -490,6 +490,7 @@ void tns_render(tns_t *tns)
 			t->y = y + (thumb_sizes[tns->zl] - t->h) / 2;
 			imlib_context_set_image(t->im);
 			imlib_render_image_on_drawable_at_size(t->x, t->y, t->w, t->h);
+			win_opaque(win, t->x, t->y, t->w, t->h);
 			if (tns->files[i].flags & FF_MARK)
 				tns_mark(tns, i, true);
 		} else {
@@ -511,14 +512,8 @@ void tns_mark(tns_t *tns, int n, bool mark)
 	if (n >= 0 && n < *tns->cnt && tns->thumbs[n].im != NULL) {
 		win_t *win = tns->win;
 		thumb_t *t = &tns->thumbs[n];
-		unsigned long col = win->win_bg.pixel;
+		unsigned long col = mark ? win->mrk_fg.pixel : win->win_bg.pixel;
 		int x = t->x + t->w, y = t->y + t->h;
-
-		win_draw_rect(win, x - 1, y + 1, 1, tns->bw, true, 1, col);
-		win_draw_rect(win, x + 1, y - 1, tns->bw, 1, true, 1, col);
-
-		if (mark)
-			col = win->mrk_fg.pixel;
 
 		win_draw_rect(win, x, y, tns->bw + 2, tns->bw + 2, true, 1, col);
 
@@ -532,11 +527,16 @@ void tns_highlight(tns_t *tns, int n, bool hl)
 	if (n >= 0 && n < *tns->cnt && tns->thumbs[n].im != NULL) {
 		win_t *win = tns->win;
 		thumb_t *t = &tns->thumbs[n];
-		unsigned long col = hl ? win->win_fg.pixel : win->win_bg.pixel;
-		int oxy = (tns->bw + 1) / 2 + 1, owh = tns->bw + 2;
+		unsigned long col = hl ? win->hl_fg.pixel : win->win_bg.pixel;
+		int lw = MAX(1, MIN(TNS_HL_WIDTH, tns->bw + 3));
 
-		win_draw_rect(win, t->x - oxy, t->y - oxy, t->w + owh, t->h + owh,
-		              false, tns->bw, col);
+		/* outline of width lw right around the thumbnail, drawn as four
+		 * filled rects; un-highlighting repaints them with the window
+		 * background (which may be translucent, so no blending involved) */
+		win_draw_rect(win, t->x - lw, t->y - lw, lw, t->h + 2 * lw, true, 1, col);
+		win_draw_rect(win, t->x + t->w, t->y - lw, lw, t->h + 2 * lw, true, 1, col);
+		win_draw_rect(win, t->x, t->y - lw, t->w, lw, true, 1, col);
+		win_draw_rect(win, t->x, t->y + t->h, t->w, lw, true, 1, col);
 
 		if (tns->files[n].flags & FF_MARK)
 			tns_mark(tns, n, true);

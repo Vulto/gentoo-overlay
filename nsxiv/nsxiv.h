@@ -406,10 +406,13 @@ typedef struct {
 struct win {
 	Window xwin;
 	win_env_t env;
+	int alpha;      /* window background opacity, 255 == opaque */
+	bool argb;      /* using a 32-bit ARGB visual */
 
 	XColor win_bg;
 	XColor win_fg;
 	XColor mrk_fg;
+	XColor hl_fg;
 #if HAVE_LIBFONTS
 	XftColor bar_bg;
 	XftColor bar_fg;
@@ -444,6 +447,7 @@ bool win_configure(win_t*, XConfigureEvent*);
 void win_toggle_fullscreen(win_t*);
 void win_toggle_bar(win_t*);
 void win_clear(win_t*);
+void win_opaque(win_t*, int, int, int, int);
 void win_draw(win_t*);
 void win_draw_rect(win_t*, int, int, int, int, bool, int, unsigned long);
 void win_set_title(win_t*, const char*, size_t);

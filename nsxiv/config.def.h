@@ -10,6 +10,17 @@ static const int WIN_HEIGHT = 600;
 static const char *WIN_BG[]   = { "Nsxiv.window.background",   "white" };
 static const char *WIN_FG[]   = { "Nsxiv.window.foreground",   "black" };
 static const char *MARK_FG[]  = { "Nsxiv.mark.foreground",      NULL };
+/* color of the outline around the selected thumbnail (thumbnail mode) */
+static const char *HL_FG[]    = { "Nsxiv.highlight.foreground", "white" };
+
+/* window background opacity: 0 (fully transparent) to 255 (fully opaque).
+ * Overwritten via X resource `Nsxiv.window.alpha`. Images stay opaque; only
+ * the window background (and statusbar background) becomes translucent.
+ * Values below 255 need a 32-bit ARGB visual and a running compositor
+ * (e.g. picom). Falls back to an opaque window if no such visual exists.
+ * 255 == stock behavior.
+ */
+static const int WIN_ALPHA = 0xff;
 #if HAVE_LIBFONTS
 static const char *BAR_BG[]   = { "Nsxiv.bar.background",       NULL };
 static const char *BAR_FG[]   = { "Nsxiv.bar.foreground",       NULL };
@@ -70,6 +81,11 @@ static const bool ANTI_ALIAS = true;
  */
 static const bool ALPHA_LAYER = false;
 
+/* if true, the statusbar is hidden at startup,
+ * toggled with 'b' key binding (overwritten via `--bar` / `--no-bar` option)
+ */
+static const bool HIDE_BAR = true;
+
 /* list of whitelisted/blacklisted directory for thumbnail cache
  * (overwritten via --cache-{allow,deny} option).
  * see THUMBNAIL CACHING section in nsxiv(1) manpage for more details.
@@ -86,6 +102,11 @@ static const int thumb_sizes[] = { 32, 64, 96, 128, 160 };
 
 /* thumbnail size at startup, index into thumb_sizes[]: */
 static const int THUMB_SIZE = 3;
+
+/* width (in pixels) of the outline drawn around the selected thumbnail,
+ * its color is set by HL_FG above (max. effective width is bw + 3)
+ */
+static const int TNS_HL_WIDTH = 1;
 
 #endif
 #ifdef INCLUDE_MAPPINGS_CONFIG
