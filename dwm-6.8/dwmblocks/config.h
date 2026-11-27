@@ -5,9 +5,9 @@
 
 #define FONT "TerminessNerdFont"
 #define FONT_DWM FONT ":size=12"
-#define FONT_FA "Font Awesome 8 Free:style=Solid:size=10"
+#define FONT_FA "Font Awesome 6 Free:style=Solid:size=10"
 #define FONT_FA_BRANDS "Font Awesome 6 Brands:style=Regular:size=10"
-#define FONT_FA_LG "Font Awesome 8 Free:style=Solid:size=32"
+#define FONT_FA_LG "Font Awesome 6 Free:style=Solid:size=32"
 #define FONT_NF_LG "Symbols Nerd Font:size=34"
 
 #define BAR_ALPHA 0xe9 /* popup windows */
@@ -55,8 +55,10 @@ typedef struct {
 } TrayGlyph;
 
 static const TrayGlyph trayglyphs[] = {
-	{ "steam",   "" },
-	{ "discord", "" },
+	{ "steam",           "" },
+	{ "discord",         "" },
+	{ "spotify",         "" },
+	{ "spotify-client",  "" },
 };
 
 static const char tray_fallback[] = "";

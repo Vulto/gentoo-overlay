@@ -594,6 +594,9 @@ handle(XEvent *ev)
 	case DestroyNotify:
 		tray_destroy(ev->xdestroywindow.window);
 		break;
+	case ReparentNotify:
+		tray_reparent(ev->xreparent.window, ev->xreparent.parent);
+		break;
 	case UnmapNotify:
 		if (ev->xunmap.window != strip)
 			tray_unmap(ev->xunmap.window);

@@ -47,7 +47,7 @@ static int hostveiled, hostmapped;
 static Icon *icons;
 
 static Atom a_tray, a_opcode, a_orient, a_horz, a_xembed, a_xembedinfo, a_manager;
-static Atom a_wmtype, a_dock, a_opacity, a_shadow;
+static Atom a_wmtype, a_dock, a_normal, a_opacity, a_shadow;
 
 static Icon *
 findicon(Window w)
@@ -189,6 +189,31 @@ readmapped(Window w)
 	return mapped;
 }
 
+
+static int
+is_normal_app_window(Window w)
+{
+	Atom actual;
+	int format;
+	unsigned long n, left, i;
+	unsigned char *p = NULL;
+	int found = 0;
+
+	if (!a_wmtype || !a_normal)
+		return 0;
+	if (XGetWindowProperty(dpy, w, a_wmtype, 0, 8, False, XA_ATOM,
+	    &actual, &format, &n, &left, &p) != Success || !p)
+		return 0;
+	for (i = 0; i < n; i++) {
+		if (((Atom *)p)[i] == a_normal) {
+			found = 1;
+			break;
+		}
+	}
+	XFree(p);
+	return found;
+}
+
 static void
 inserticon(Icon *ic)
 {
@@ -216,6 +241,8 @@ dock(Window w)
 		return;
 	if (wa.depth != hostdepth)
 		return;
+	if (is_normal_app_window(w))
+		return;
 	if (XGetClassHint(dpy, w, &hint)) {
 		if (hint.res_class)
 			snprintf(klass, sizeof klass, "%s", hint.res_class);
@@ -231,10 +258,8 @@ dock(Window w)
 			XFree(hint.res_name);
 		if (hint.res_class)
 			XFree(hint.res_class);
-		if (duplicate) {
-			XUnmapWindow(dpy, w);
+		if (duplicate)
 			return;
-		}
 	}
 
 	ic = ecalloc(1, sizeof *ic);
@@ -277,7 +302,7 @@ adopt(void)
 
 		if (XGetWindowProperty(dpy, children[i], a_xembedinfo, 0, 2, False,
 		    a_xembedinfo, &actual, &format, &ni, &bytes, &info) == Success && info) {
-			if (ni >= 2)
+			if (ni >= 2 && !is_normal_app_window(children[i]))
 				dock(children[i]);
 			XFree(info);
 		}
@@ -314,6 +339,7 @@ tray_init(Display *d, int scr, Window r)
 	a_manager = XInternAtom(dpy, "MANAGER", False);
 	a_wmtype = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE", False);
 	a_dock = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_DOCK", False);
+	a_normal = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_NORMAL", False);
 	a_opacity = XInternAtom(dpy, "_NET_WM_WINDOW_OPACITY", False);
 	a_shadow = XInternAtom(dpy, "_COMPTON_SHADOW", False);
 	shape_ok = XShapeQueryExtension(dpy, &evbase, &errbase);
@@ -392,6 +418,18 @@ tray_destroy(Window w)
 	*pp = ic->next;
 	free(ic);
 	strip_blocks_changed();
+}
+
+void
+tray_reparent(Window w, Window newparent)
+{
+	Icon *ic = findicon(w);
+
+	if (!ic)
+		return;
+	ic->parent = newparent;
+	if (newparent != host)
+		tray_destroy(w);
 }
 
 void
