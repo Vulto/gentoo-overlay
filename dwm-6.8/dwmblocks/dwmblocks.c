@@ -268,6 +268,7 @@ redraw(void)
 	if (drawing || !drw)
 		return;
 	drawing = 1;
+	tray_prune();
 	n = tray_count();
 	st = status_text();
 	if (!st)

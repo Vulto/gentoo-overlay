@@ -441,13 +441,72 @@ tray_unmap(Window w)
 		XMapRaised(dpy, ic->win);
 }
 
+
+static int
+window_alive(Window w)
+{
+	XWindowAttributes wa;
+
+	if (!w)
+		return 0;
+	return XGetWindowAttributes(dpy, w, &wa) != 0;
+}
+
+static void
+refresh_klass(Icon *ic)
+{
+	XClassHint hint = {0};
+	char klass[64] = "", name[64] = "";
+	int rank;
+
+	if (!XGetClassHint(dpy, ic->win, &hint))
+		return;
+	if (hint.res_class)
+		snprintf(klass, sizeof klass, "%s", hint.res_class);
+	if (hint.res_name)
+		snprintf(name, sizeof name, "%s", hint.res_name);
+	if (hint.res_name)
+		XFree(hint.res_name);
+	if (hint.res_class)
+		XFree(hint.res_class);
+	if (!klass[0] && !name[0])
+		return;
+	snprintf(ic->klass, sizeof ic->klass, "%s", klass[0] ? klass : name);
+	ic->glyph = pickglyph(klass[0] ? klass : ic->klass, name, &rank);
+	ic->rank = rank;
+}
+
+void
+tray_prune(void)
+{
+	Icon *ic, *next;
+	Icon **pp;
+
+	for (ic = icons; ic; ic = next) {
+		next = ic->next;
+		if (window_alive(ic->win))
+			continue;
+		for (pp = &icons; *pp && *pp != ic; pp = &(*pp)->next);
+		if (*pp)
+			*pp = ic->next;
+		free(ic);
+	}
+}
+
 void
 tray_property(XPropertyEvent *ev)
 {
 	Icon *ic = findicon(ev->window);
 	int mapped;
 
-	if (!ic || ev->atom != a_xembedinfo)
+	if (!ic)
+		return;
+	if (ev->atom == XA_WM_CLASS) {
+		refresh_klass(ic);
+		strip_blocks_changed();
+		return;
+	}
+	if (ev->atom != a_xembedinfo)
 		return;
 	mapped = readmapped(ic->win);
 	if (mapped == ic->embed_mapped)

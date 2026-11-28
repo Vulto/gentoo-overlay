@@ -59,6 +59,7 @@ static const TrayGlyph trayglyphs[] = {
 	{ "discord",         "" },
 	{ "spotify",         "" },
 	{ "spotify-client",  "" },
+	{ "recomplauncher",  "" },
 };
 
 static const char tray_fallback[] = "";

@@ -7,6 +7,7 @@ void tray_init(Display *dpy, int screen, Window root);
 void tray_cleanup(void);
 int tray_clientmessage(XClientMessageEvent *ev);
 void tray_destroy(Window w);
+void tray_prune(void);
 void tray_reparent(Window w, Window newparent);
 void tray_unmap(Window w);
 void tray_property(XPropertyEvent *ev);
