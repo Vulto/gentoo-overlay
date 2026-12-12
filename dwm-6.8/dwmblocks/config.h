@@ -22,6 +22,7 @@
 #define DOT_W_OTHER 3 /* window dot width on other tags */
 #define TASK_SIGNAL 5 /* same number as dwm's tasks block */
 #define USB_SIGNAL 7  /* same number as dwm's usb block */
+#define BT_SIGNAL 8  /* bluetooth block */
 
 /* Command blocks, in bar order. Tray glyphs are drawn before these. */
 typedef struct {
@@ -35,6 +36,7 @@ static const Block blocks[] = {
 	{ "wifi",    0, 2},
 	{ "eth",     0, 6},
 	{ "usb",     0, USB_SIGNAL},
+//	{ "bluetooth", 10, BT_SIGNAL},
 	{ "battery", 0, 3},
 	{ "clock",   1, 4},
 };
@@ -42,11 +44,11 @@ static const Block blocks[] = {
 /* Floating window indicator drawn on the bar. */
 static const char bar_floatindicator[] = "󱂬";
 
-/* Fixed cell width (px) for every status block (except clock).
- * Each block occupies this cell; a 5 px gap follows each cell.
- * Set this to your widest block icon's pixel width so nothing clips.
- * Clock is right-aligned at the bar edge and is not part of these cells. */
-#define BLOCKSEG_W 20
+/* Status cells use the widest battery glyph's measured width. */
+#define BLOCKSEG_FALLBACK_W 20
+#define BLOCKSEG_GAP 5
+/* Keep tray glyphs visually separate from the status block group. */
+#define TRAY_STATUS_GAP 10
 
 /* Docked tray apps, shown as glyphs. klass matches WM_CLASS, either field. */
 typedef struct {
@@ -60,6 +62,8 @@ static const TrayGlyph trayglyphs[] = {
 	{ "spotify",         "" },
 	{ "spotify-client",  "" },
 	{ "recomplauncher",  "" },
+	{ "ffs-tray",        "" },
+	{ "FFmpeg Studio",   "" },
 };
 
 static const char tray_fallback[] = "";

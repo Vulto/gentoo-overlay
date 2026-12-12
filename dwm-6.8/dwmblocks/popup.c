@@ -653,24 +653,39 @@ popup_open(const PopupCfg *cfg)
 			}
 			if (!p.running)
 				break;
-			if (p.cfg.interval) {
+			{
 				fd_set rfds;
-				struct timeval tv;
+				struct timeval tv, *tvp = NULL;
+				int maxfd = xfd, pfd = -1;
 				time_t now = time(NULL);
-				time_t due = last + (time_t)p.cfg.interval;
 
+				if (p.cfg.interval) {
+					time_t due = last + (time_t)p.cfg.interval;
+
+					if (due <= now) {
+						popup_refresh(&p);
+						last = now;
+						continue;
+					}
+					tv.tv_sec = due - now;
+					tv.tv_usec = 0;
+					tvp = &tv;
+				}
 				FD_ZERO(&rfds);
 				FD_SET(xfd, &rfds);
-				if (due <= now) {
-					popup_refresh(&p);
-					last = now;
-					continue;
+				if (p.cfg.pollfd && (pfd = p.cfg.pollfd(&p)) >= 0) {
+					FD_SET(pfd, &rfds);
+					if (pfd > maxfd)
+						maxfd = pfd;
 				}
-				tv.tv_sec = due - now;
-				tv.tv_usec = 0;
-				select(xfd + 1, &rfds, NULL, NULL, &tv);
-			} else {
-				XPeekEvent(p.dpy, &ev);
+				if (p.cfg.pollrun && (!tvp || tv.tv_sec > 1)) {
+					tv.tv_sec = 1; /* watchdog cadence */
+					tv.tv_usec = 0;
+					tvp = &tv;
+				}
+				select(maxfd + 1, &rfds, NULL, NULL, tvp);
+				if (p.cfg.pollrun)
+					p.cfg.pollrun(&p);
 			}
 		}
 	}

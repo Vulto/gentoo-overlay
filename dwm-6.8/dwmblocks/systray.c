@@ -1,6 +1,10 @@
-/* XEmbed tray. Icons are glyphs on the strip. The app windows are children of
- * a default-visual host placed over those glyphs, with opacity 0, so the
- * click hits the icon and the glyph stays what you see. */
+/* XEmbed tray. The app windows are children of a default-visual host placed
+ * over the tray cells. There is no compositor, so _NET_WM_WINDOW_OPACITY does
+ * nothing: the host is kept above the strip and each icon shows its own
+ * content. An icon whose window is one flat color has no picture of its own;
+ * its cell is cut out of the host with the Shape extension so the Nerd Font
+ * glyph drawn on the strip shows through. Clicks still land on the icon
+ * windows and are forwarded by tray_button. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,6 +15,7 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/shape.h>
+#include <X11/extensions/Xcomposite.h>
 
 #include "config.h"
 #include "strip.h"
@@ -32,6 +37,7 @@ struct Icon {
 	int rank;
 	int embed_mapped;
 	int veiled;
+	int native;
 	int cx, cw, ch;
 	Icon *next;
 };
@@ -41,6 +47,7 @@ static Window root, host;
 static int screen;
 static int hostdepth;
 static int shape_ok;
+static int comp_ok;
 static int rankseq = 1000;
 static int hostx = -1000, hosty = -1000, hostw = 1, hosth = 1;
 static int hostveiled, hostmapped;
@@ -48,6 +55,7 @@ static Icon *icons;
 
 static Atom a_tray, a_opcode, a_orient, a_horz, a_xembed, a_xembedinfo, a_manager;
 static Atom a_wmtype, a_dock, a_normal, a_opacity, a_shadow;
+static Atom a_bypass;
 
 static Icon *
 findicon(Window w)
@@ -190,6 +198,58 @@ readmapped(Window w)
 }
 
 
+/* Does the icon window draw a picture of its own? Read its Composite pixmap
+ * (works even when the window is covered or shaped out) and see whether it
+ * holds more than one color. A flat window, like ffs-tray, has none. */
+static int
+has_picture(Window w)
+{
+	XWindowAttributes wa;
+	Pixmap pm;
+	XImage *im;
+	unsigned long first;
+	int x, y, found = 0;
+
+	if (!comp_ok || !XGetWindowAttributes(dpy, w, &wa) || wa.width < 1 || wa.height < 1)
+		return 0;
+	pm = XCompositeNameWindowPixmap(dpy, w);
+	if (!pm)
+		return 0;
+	im = XGetImage(dpy, pm, 0, 0, (unsigned)wa.width, (unsigned)wa.height, AllPlanes, ZPixmap);
+	if (im) {
+		first = XGetPixel(im, 0, 0);
+		/* One flat color that is not black is still a picture. */
+		found = (first & 0xffffff) != 0;
+		for (y = 0; y < wa.height && !found; y++)
+			for (x = 0; x < wa.width; x++)
+				if (XGetPixel(im, x, y) != first) {
+					found = 1;
+					break;
+				}
+		XDestroyImage(im);
+	}
+	XFreePixmap(dpy, pm);
+	return found;
+}
+
+/* Re-check every icon. Returns 1 if any icon switched between its own
+ * picture and the glyph. */
+static int
+scan_pictures(void)
+{
+	Icon *ic;
+	int changed = 0, nat;
+
+	for (ic = icons; ic; ic = ic->next) {
+		nat = has_picture(ic->win);
+		if (nat != ic->native) {
+			ic->native = nat;
+			changed = 1;
+		}
+	}
+	return changed;
+}
+
 static int
 is_normal_app_window(Window w)
 {
@@ -271,6 +331,9 @@ dock(Window w)
 	ic->rank = rank;
 	ic->embed_mapped = readmapped(w);
 	inserticon(ic);
+	if (comp_ok)
+		XCompositeRedirectWindow(dpy, w, CompositeRedirectAutomatic);
+	ic->native = has_picture(w);
 
 	XSelectInput(dpy, w, StructureNotifyMask | PropertyChangeMask);
 	XSetWindowBorderWidth(dpy, w, 0);
@@ -343,17 +406,24 @@ tray_init(Display *d, int scr, Window r)
 	a_opacity = XInternAtom(dpy, "_NET_WM_WINDOW_OPACITY", False);
 	a_shadow = XInternAtom(dpy, "_COMPTON_SHADOW", False);
 	shape_ok = XShapeQueryExtension(dpy, &evbase, &errbase);
+	comp_ok = shape_ok && XCompositeQueryExtension(dpy, &evbase, &errbase);
+	a_bypass = XInternAtom(dpy, "_NET_WM_BYPASS_COMPOSITOR", False);
 
 	wa.override_redirect = True;
 	wa.background_pixel = 0;
 	wa.border_pixel = 0;
 	wa.colormap = cmap;
-	wa.event_mask = SubstructureNotifyMask | StructureNotifyMask;
+	wa.event_mask = SubstructureNotifyMask | StructureNotifyMask | ButtonPressMask | VisibilityChangeMask;
 	host = XCreateWindow(dpy, root, -1000, -1000, 1, 1, 0, depth, InputOutput, visual,
 	    CWOverrideRedirect | CWBackPixel | CWBorderPixel | CWColormap | CWEventMask, &wa);
 	XChangeProperty(dpy, host, a_wmtype, XA_ATOM, 32, PropModeReplace,
 	    (unsigned char *)&a_dock, 1);
 	XSetClassHint(dpy, host, &(XClassHint){"dwmblocks", "dwmblocks"});
+	{
+		unsigned long bypass = 1;
+		XChangeProperty(dpy, host, a_bypass, XA_CARDINAL, 32, PropModeReplace,
+		    (unsigned char *)&bypass, 1);
+	}
 	orient = (long)a_horz;
 	XChangeProperty(dpy, host, a_orient, XA_CARDINAL, 32, PropModeReplace,
 	    (unsigned char *)&orient, 1);
@@ -367,6 +437,63 @@ tray_init(Display *d, int scr, Window r)
 	hostveiled = 1;
 	xsend(root, a_manager, CurrentTime, a_tray, host, 0, 0);
 	adopt();
+}
+
+
+int
+tray_button(XButtonEvent *src)
+{
+	Icon *ic;
+	XEvent ev = {0};
+	int hx, hy, x, y;
+
+	if (!host || !src || hostw < 1 || hosth < 1)
+		return 0;
+	if (src->x_root < hostx || src->x_root >= hostx + hostw
+	    || src->y_root < hosty || src->y_root >= hosty + hosth)
+		return 0;
+	hx = src->x_root - hostx;
+	hy = src->y_root - hosty;
+	for (ic = icons; ic; ic = ic->next) {
+		if (!ic->embed_mapped || ic->cx < 0)
+			continue;
+		if (hx < ic->cx || hx >= ic->cx + ic->cw)
+			continue;
+		x = hx - ic->cx;
+		y = hy;
+		if (y < 0)
+			y = 0;
+		ev.xbutton.type = ButtonPress;
+		ev.xbutton.serial = src->serial;
+		ev.xbutton.send_event = True;
+		ev.xbutton.display = dpy;
+		ev.xbutton.window = ic->win;
+		ev.xbutton.root = root;
+		ev.xbutton.subwindow = None;
+		ev.xbutton.time = src->time;
+		ev.xbutton.x = x;
+		ev.xbutton.y = y;
+		ev.xbutton.x_root = src->x_root;
+		ev.xbutton.y_root = src->y_root;
+		ev.xbutton.state = src->state;
+		ev.xbutton.button = src->button;
+		ev.xbutton.same_screen = True;
+		XSendEvent(dpy, ic->win, False, ButtonPressMask, &ev);
+		ev.xbutton.type = ButtonRelease;
+		ev.xbutton.state = src->state | (Button1Mask << (src->button - Button1));
+		XSendEvent(dpy, ic->win, False, ButtonReleaseMask, &ev);
+		XFlush(dpy);
+		return 1;
+	}
+	return 0;
+}
+
+/* The strip was raised over the host: put the host back on top. */
+void
+tray_event(const XEvent *ev)
+{
+	if (ev->type == VisibilityNotify && ev->xvisibility.window == host)
+		tray_raise();
 }
 
 void
@@ -386,6 +513,8 @@ tray_cleanup(void)
 	XSetSelectionOwner(dpy, a_tray, None, CurrentTime);
 	for (ic = icons; ic; ic = ic->next) {
 		unveil(ic->win);
+		if (comp_ok)
+			XCompositeUnredirectWindow(dpy, ic->win, CompositeRedirectAutomatic);
 		XReparentWindow(dpy, ic->win, root, 0, 0);
 		XMapWindow(dpy, ic->win);
 	}
@@ -520,6 +649,12 @@ tray_property(XPropertyEvent *ev)
 }
 
 int
+tray_scan(void)
+{
+	return scan_pictures();
+}
+
+int
 tray_count(void)
 {
 	Icon *ic;
@@ -529,6 +664,23 @@ tray_count(void)
 		if (ic->embed_mapped)
 			n++;
 	return n;
+}
+
+/* 1 if tray item index draws its own picture (no glyph wanted). */
+int
+tray_native(int index)
+{
+	Icon *ic;
+	int n = 0;
+
+	for (ic = icons; ic; ic = ic->next) {
+		if (!ic->embed_mapped)
+			continue;
+		if (n == index)
+			return ic->native;
+		n++;
+	}
+	return 0;
 }
 
 const char *
@@ -547,11 +699,49 @@ tray_glyph(int index)
 	return tray_fallback;
 }
 
+/* Keep the host's bounding shape over icons that draw their own picture and
+ * cut out the cells of icons that rely on the glyph. The input shape stays
+ * whole, so clicks still reach the icon windows. */
+static void
+tray_shape(const int *xs, const int *ws, int n, int h)
+{
+	XRectangle rects[64];
+	XRectangle *r = rects;
+	Icon *ic;
+	int i = 0, nr = 0, cut = 0;
+
+	if (!shape_ok || !comp_ok)
+		return;
+	if (n > (int)LENGTH(rects))
+		r = calloc((size_t)n, sizeof *r);
+	if (!r)
+		return;
+	for (ic = icons; ic; ic = ic->next) {
+		if (!ic->embed_mapped || i >= n)
+			continue;
+		if (ic->native) {
+			r[nr].x = (short)xs[i];
+			r[nr].y = 0;
+			r[nr].width = (unsigned short)(ws[i] > 0 ? ws[i] : 1);
+			r[nr].height = (unsigned short)h;
+			nr++;
+		} else
+			cut = 1;
+		i++;
+	}
+	if (cut)
+		XShapeCombineRectangles(dpy, host, ShapeBounding, 0, 0, r, nr, ShapeSet, Unsorted);
+	else
+		XShapeCombineMask(dpy, host, ShapeBounding, 0, 0, None, ShapeSet);
+	if (r != rects)
+		free(r);
+}
+
 void
 tray_place(int x, int y, const int *xs, const int *ws, int n, int h)
 {
 	Icon *ic;
-	int i = 0, span = 0, wi, moved = 0;
+	int i = 0, span = 0, wi;
 
 	if (!host)
 		return;
@@ -577,7 +767,6 @@ tray_place(int x, int y, const int *xs, const int *ws, int n, int h)
 		hostw = span;
 		hosth = h;
 		hostveiled = 0;
-		moved = 1;
 	}
 	if (!hostveiled) {
 		set_opacity(host, 0);
@@ -605,7 +794,6 @@ tray_place(int x, int y, const int *xs, const int *ws, int n, int h)
 			ic->cw = wi;
 			ic->ch = h;
 			ic->veiled = 0;
-			moved = 1;
 		}
 		if (!ic->veiled) {
 			veil(ic->win);
@@ -613,6 +801,6 @@ tray_place(int x, int y, const int *xs, const int *ws, int n, int h)
 		}
 		i++;
 	}
-	if (moved)
-		tray_raise();
+	tray_shape(xs, ws, n, h);
+	tray_raise();
 }

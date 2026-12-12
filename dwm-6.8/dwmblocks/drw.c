@@ -424,6 +424,48 @@ drw_fontset_getwidth(Drw *drw, const char *text)
 	return drw_text(drw, 0, 0, 0, 0, 0, text, 0);
 }
 
+int
+drw_fontset_getinkbounds(Drw *drw, const char *text, int *x, unsigned int *w)
+{
+	Fnt *font;
+	XGlyphInfo ext;
+	const char *p;
+	int advance = 0, left = 0, right = 0, err, len, found = 0;
+	long codepoint;
+
+	if (!drw || !drw->fonts || !text || !text[0] || !x || !w)
+		return 0;
+
+	/* Load any fallback fonts that drw_text will need before measuring. */
+	drw_fontset_getwidth(drw, text);
+	for (p = text; *p; p += len) {
+		len = utf8decode(p, &codepoint, &err);
+		for (font = drw->fonts; font; font = font->next)
+			if (XftCharExists(drw->dpy, font->xfont, (FcChar32)codepoint))
+				break;
+		if (!font)
+			font = drw->fonts;
+		XftTextExtentsUtf8(drw->dpy, font->xfont, (const FcChar8 *)p,
+		    len, &ext);
+		if (ext.width) {
+			int inkleft = advance + ext.x;
+			int inkright = inkleft + (int)ext.width;
+
+			if (!found || inkleft < left)
+				left = inkleft;
+			if (!found || inkright > right)
+				right = inkright;
+			found = 1;
+		}
+		advance += ext.xOff;
+	}
+	if (!found)
+		return 0;
+	*x = left;
+	*w = (unsigned int)(right - left);
+	return 1;
+}
+
 unsigned int
 drw_fontset_getwidth_clamp(Drw *drw, const char *text, unsigned int n)
 {

@@ -6,7 +6,7 @@ CC = cc
 INCS = -I. -I.. -I/usr/X11R6/include -I/usr/include/freetype2
 CPPFLAGS = -D_DEFAULT_SOURCE -D_BSD_SOURCE -D_XOPEN_SOURCE=700L -DXINERAMA
 CFLAGS = -Wall -Wextra -std=c23 ${INCS} ${CPPFLAGS}
-LIBS = -L/usr/X11R6/lib -lX11 -lXext -lXinerama -lfontconfig -lXft -lXrender
+LIBS = -L/usr/X11R6/lib -lX11 -lXext -lXinerama -lXcomposite -lfontconfig -lXft -lXrender
 QR = $(shell pkg-config --cflags --libs libqrencode)
 
 THEME_FILES = $(wildcard ../themes/*)

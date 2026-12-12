@@ -24,10 +24,12 @@
 #include "blocks/wifi/wifi.h"
 #include "blocks/eth/eth.h"
 #include "blocks/usb/usb.h"
+#include "blocks/bluetooth/bluetooth.h"
 #include "blocks/battery/battery.h"
 #include "blocks/clock/clock.h"
 #include "blocks/tasks/tasks.h"
 #include "drw.h"
+#include "barlogo.h"
 #include "status.h"
 #include "strip.h"
 #include "systray.h"
@@ -47,6 +49,8 @@ popup_for_signal(unsigned int signal)
 		return blk_eth_popup_cfg();
 	if (signal == USB_SIGNAL)
 		return blk_usb_popup_cfg();
+	if (signal == BT_SIGNAL)
+		return blk_bt_popup_cfg();
 	if (signal == 3)
 		return blk_battery_popup_cfg();
 	if (signal == 4)
@@ -78,6 +82,8 @@ spawn_popup(const PopupCfg *cfg)
 }
 /* Keep these labels in the same order as dwm/config.h's tags/alttags. */
 static const char *bar_tags[] = {" ", " ", " ", " ", " "};
+/* Logo glyph and cell metrics live in barlogo.h (shared with dwm). */
+static unsigned bar_logow;
 static const char *bar_alttags[] = {" ", " ", " ", " ", " "};
 
 
@@ -187,6 +193,49 @@ textw(const char *s)
 	return drw_fontset_getwidth(drw, s);
 }
 
+static unsigned int
+blocklpad(const char *s, unsigned int cellw)
+{
+	unsigned int ink_w, tw = textw(s);
+	int ink_x, pad;
+
+	if (drw_fontset_getinkbounds(drw, s, &ink_x, &ink_w) && ink_w <= cellw)
+		pad = ((int)cellw - (int)ink_w) / 2 - ink_x;
+	else
+		pad = ((int)cellw - (int)tw) / 2;
+	return pad > 0 ? (unsigned int)pad : 0;
+}
+
+static unsigned
+blockglyphw(const char *s)
+{
+	unsigned int ink_w, tw = textw(s);
+	int ink_x;
+
+	if (drw_fontset_getinkbounds(drw, s, &ink_x, &ink_w) && ink_w > tw)
+		tw = ink_w;
+	return tw;
+}
+
+static unsigned
+blockcellw(void)
+{
+	static unsigned cellw;
+	size_t i;
+	unsigned gw;
+
+	if (cellw)
+		return cellw;
+	for (i = 0; i < LENGTH(BAT_ICON); i++) {
+		gw = blockglyphw(BAT_ICON[i]);
+		if (gw > cellw)
+			cellw = gw;
+	}
+	if (!cellw)
+		cellw = BLOCKSEG_FALLBACK_W;
+	return cellw;
+}
+
 static unsigned
 bartextw(const char *s)
 {
@@ -199,6 +248,8 @@ blockswidth(const char *s)
 	char buf[512];
 	char *text, *p, ch;
 	unsigned tw = 0;
+	unsigned cellw = blockcellw();
+	unsigned int sig = 0;
 	int ncells = 0;
 
 	snprintf(buf, sizeof buf, "%s", s ? s : "");
@@ -206,19 +257,19 @@ blockswidth(const char *s)
 		if ((unsigned char)*p < ' ') {
 			ch = *p;
 			*p = '\0';
-			if (textw(text))
+			if (sig && sig != 4 && textw(text))
 				ncells++;
 			*p = ch;
+			sig = (unsigned char)ch;
 			text = p + 1;
 		}
 	}
 	/* Last segment (clock) uses its natural width. */
 	tw = textw(text);
 
-	/* ncells = non-empty non-clock blocks. Each: BLOCKSEG_W cell + 5px gap.
-	 * Clock width + 5px margin to bar edge. Empty blocks (e.g. disconnected
-	 * eth) take no space. */
-	return (unsigned)ncells * ((unsigned)BLOCKSEG_W + 5u) + tw + 5u;
+	/* Visible non-clock blocks use battery-sized cells; empty blocks use no
+	 * space. The clock keeps its natural width. */
+	return (unsigned)ncells * (cellw + BLOCKSEG_GAP) + tw + 5u;
 }
 
 
@@ -228,6 +279,8 @@ drawtext(const char *s, int x, int h)
 {
 	char buf[512];
 	char *text, *p, ch;
+	unsigned cellw = blockcellw();
+	unsigned int sig = 0;
 	unsigned tw;
 
 	snprintf(buf, sizeof buf, "%s", s ? s : "");
@@ -237,12 +290,15 @@ drawtext(const char *s, int x, int h)
 			ch = *p;
 			*p = '\0';
 			tw = textw(text);
-			if (tw) {
-				unsigned lpad = tw < BLOCKSEG_W ? (BLOCKSEG_W - tw) / 2 : 0;
-				drw_text(drw, x, 0, BLOCKSEG_W, (unsigned)h, lpad, text, 0);
-				x += (int)BLOCKSEG_W + 5;
+			if (sig && sig != 4) {
+				if (tw) {
+					unsigned lpad = blocklpad(text, cellw);
+					drw_text(drw, x, 0, cellw, (unsigned)h, lpad, text, 0);
+				}
+				x += (int)cellw + BLOCKSEG_GAP;
 			}
 			*p = ch;
+			sig = (unsigned char)ch;
 			text = p + 1;
 		}
 	}
@@ -254,6 +310,28 @@ drawtext(const char *s, int x, int h)
 			cx = x;
 		drw_text(drw, cx, 0, tw, (unsigned)h, 0, text, 0);
 	}
+}
+
+
+static void
+draw_bar_logo(void)
+{
+	XGlyphInfo ext;
+	Fnt *f;
+	XftDraw *xd;
+	int left, right, top, bottom, dx, dy;
+
+	bar_logow = bar_logo_cell(drw, barh, &left, &right, &top, &bottom, &f, &ext);
+	if (!bar_logow || !f)
+		return;
+	dx = left + ext.x;
+	dy = top + ext.y;
+	xd = XftDrawCreate(drw->dpy, drw->drawable, visual, cmap);
+	if (!xd)
+		return;
+	XftDrawStringUtf8(xd, &scheme[ColFg], f->xfont, dx, dy,
+	    (XftChar8 *)bar_logo, (int)strlen(bar_logo));
+	XftDrawDestroy(xd);
 }
 
 static void
@@ -269,6 +347,7 @@ redraw(void)
 		return;
 	drawing = 1;
 	tray_prune();
+	tray_scan();
 	n = tray_count();
 	st = status_text();
 	if (!st)
@@ -287,15 +366,17 @@ redraw(void)
 		gw = textw(tray_glyph(i));
 		if (!gw)
 			gw = barh > 0 ? (unsigned)barh / 2 : 12;
-		if (gw < BLOCKSEG_W)
-			gw = BLOCKSEG_W;
+		if (gw < BLOCKSEG_FALLBACK_W)
+			gw = BLOCKSEG_FALLBACK_W;
 		if (xs && ws) {
 			xs[i] = x;
 			ws[i] = (int)gw;
 		}
 		x += (int)gw;
-		if (i + 1 < n || st[0])
-			x += 5;
+		if (i + 1 < n)
+			x += BLOCKSEG_GAP;
+		else if (st[0])
+			x += TRAY_STATUS_GAP;
 	}
 	trayw = x;
 	if (n > 0 && (!xs || !ws)) {
@@ -337,7 +418,8 @@ redraw(void)
 	drw_setscheme(drw, scheme);
 	drw_rect(drw, 0, 0, (unsigned)barw, (unsigned)barh, 1, 1);
 	x = 0;
-	tagsw = 0;
+	draw_bar_logo();
+	tagsw = (int)bar_logow;
 	for (i = 0; i < (int)barstate[3] && i < (int)(sizeof bar_tags / sizeof bar_tags[0]); i++) {
 		const char *label = (barstate[0] & (1L << i)) ? bar_alttags[i] : bar_tags[i];
 		gw = bartextw(label);
@@ -375,10 +457,11 @@ redraw(void)
 		gw = textw(g);
 		if (!gw)
 			gw = barh > 0 ? (unsigned)barh / 2 : 12;
-		cellw = gw < BLOCKSEG_W ? BLOCKSEG_W : gw;
+		cellw = gw < BLOCKSEG_FALLBACK_W ? BLOCKSEG_FALLBACK_W : gw;
 		if (gw < cellw)
 			lpad = (cellw - gw) / 2;
-		drw_text(drw, x + (xs ? xs[i] : 0), 0, cellw, (unsigned)barh, lpad, g, 0);
+		if (!tray_native(i))
+			drw_text(drw, x + (xs ? xs[i] : 0), 0, cellw, (unsigned)barh, lpad, g, 0);
 	}
 	drawtext(st, textx, barh);
 	drw_map(drw, strip, 0, 0, (unsigned)barw, (unsigned)barh);
@@ -517,26 +600,27 @@ onbutton(XButtonEvent *ev)
 	int x = textx;
 	unsigned int sig = 0;
 	int clicked = 0;
-	unsigned tw;
+	unsigned tw, cellw;
 
 	if (ev->x < textx)
 		return;
 	snprintf(buf, sizeof buf, "%s", status_text());
+	cellw = blockcellw();
 	for (text = s = buf; *s; s++) {
 		if ((unsigned char)*s < ' ') {
 			ch = *s;
 			*s = '\0';
 			tw = textw(text);
-			/* Segment `text` is drawn in cell [x, x+BLOCKSEG_W).
+			/* Segment `text` is drawn in cell [x, x+cellw).
 			 * Its signal is the previous control char, held in `sig`. */
-			if (tw && ev->x >= x && ev->x < x + (int)BLOCKSEG_W) {
+			if (tw && sig && sig != 4 && ev->x >= x && ev->x < x + (int)cellw) {
 				clicked = 1;
 				*s = ch;
 				break;
 			}
-			sig = ch; /* this control char starts the next segment */
-			if (tw)
-				x += (int)BLOCKSEG_W + 5;
+			if (sig && sig != 4)
+				x += (int)cellw + BLOCKSEG_GAP;
+			sig = (unsigned char)ch; /* this control char starts the next segment */
 			*s = ch;
 			text = s + 1;
 		}
@@ -569,15 +653,20 @@ onbutton(XButtonEvent *ev)
 static void
 handle(XEvent *ev)
 {
+	tray_event(ev);
 	switch (ev->type) {
 	case Expose:
 		if (ev->xexpose.count == 0 && ev->xexpose.window == strip && stripw > 0 && barh > 0)
 			drw_map(drw, strip, 0, 0, (unsigned)stripw, (unsigned)barh);
 		break;
 	case ButtonPress:
+		if (tray_button(&ev->xbutton))
+			break;
 		if (ev->xbutton.window == strip) {
 			if (ev->xbutton.x >= textx)
 				onbutton(&ev->xbutton);
+			else if (ev->xbutton.x < (int)bar_logow)
+				; /* logo: no action */
 			else
 				forwardbarclick(&ev->xbutton);
 		}
@@ -695,6 +784,9 @@ run(void)
 		if (time(NULL) != last) {
 			last = time(NULL);
 			status_tick(++tick);
+			/* Icons may draw their picture after docking. */
+			if (tray_scan())
+				redraw();
 		}
 		FD_ZERO(&rfds);
 		FD_SET(xfd, &rfds);

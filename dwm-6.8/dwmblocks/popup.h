@@ -23,6 +23,11 @@ typedef struct {
 	void (*key)(Popup *p, XKeyEvent *ev);
 	void (*button)(Popup *p, XButtonEvent *ev);
 	void (*cleanup)(Popup *p);
+	/* Optional background work, never blocking the loop: pollfd returns an
+	 * fd to watch (or -1); pollrun runs after every wake-up (fd ready or
+	 * the 1s cap) and must not block. */
+	int (*pollfd)(Popup *p);
+	void (*pollrun)(Popup *p);
 } PopupCfg;
 
 int popup_open(const PopupCfg *cfg);

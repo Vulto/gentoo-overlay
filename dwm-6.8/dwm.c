@@ -49,6 +49,7 @@
 #include "drw.h"
 #include "util.h"
 #include "theme.h"
+#include "barlogo.h"
 
 /* macros */
 #define BUTTONMASK              (ButtonPressMask|ButtonReleaseMask)
@@ -67,6 +68,7 @@
  * dwmblocks renders the actual tag visuals; these exist only for dwm logic. */
 static const char *tags[] =    {" ", " ", " ", " ", " "};
 static const char *alttags[] = {" ", " ", " ", " ", " "};
+/* Logo cell is drawn by dwmblocks at x=0; width from bar_logo_cell(). */
 
 #define ColFloat                3
 
@@ -581,15 +583,21 @@ buttonpress(XEvent *e)
 		focus(NULL);
 	}
 	if (ev->window == selmon->barwin) {
-		i = x = 0;
-		do
-			x += TEXTW(m->tagset[m->seltags] & 1 << i ? alttags[i] : tags[i]);
-		while (ev->x >= x && ++i < LENGTH(tags));
-		if (i < LENGTH(tags)) {
-			click = ClkTagBar;
-			arg.ui = 1 << i;
-		} else
-			click = ClkWinTitle;
+		/* Logo sits at x=0 in a cell of width bar_logo_cell(); clicks do nothing. */
+		x = bar_logo_cell(drw, bh, NULL, NULL, NULL, NULL, NULL, NULL);
+		if (ev->x < x) {
+			/* fall through with click == ClkRootWin */
+		} else {
+			i = 0;
+			do
+				x += TEXTW(m->tagset[m->seltags] & 1 << i ? alttags[i] : tags[i]);
+			while (ev->x >= x && ++i < LENGTH(tags));
+			if (i < LENGTH(tags)) {
+				click = ClkTagBar;
+				arg.ui = 1 << i;
+			} else
+				click = ClkWinTitle;
+		}
 	} else if ((c = wintoclient(ev->window))) {
 		focus(c);
 		restack(selmon);

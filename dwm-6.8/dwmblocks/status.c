@@ -23,6 +23,7 @@
 #include "blocks/wifi/wifi.h"
 #include "blocks/eth/eth.h"
 #include "blocks/usb/usb.h"
+#include "blocks/bluetooth/bluetooth.h"
 #include "blocks/battery/battery.h"
 #include "blocks/clock/clock.h"
 #include "blocks/tasks/tasks.h"
@@ -59,6 +60,7 @@ static char statusbtn[2];
 static struct Wifi blk_wifi_state;
 static struct Eth blk_eth_state;
 static struct USB blk_usb_state;
+static struct Bt blk_bt_state;
 static struct Bat blk_bat_state;
 static struct Clock blk_clock_state;
 static struct Tasks blk_tasks_state;
@@ -92,6 +94,13 @@ render_usb(char *output, size_t size)
 }
 
 static int
+render_bluetooth(char *output, size_t size)
+{
+	blk_bt_collect(&blk_bt_state);
+	return blk_bt_render(output, size, &blk_bt_state);
+}
+
+static int
 render_battery(char *output, size_t size)
 {
 	blk_battery_collect(&blk_bat_state);
@@ -117,6 +126,7 @@ static const BlockRenderer block_renderers[] = {
 	{ "wifi", render_wifi },
 	{ "eth", render_eth },
 	{ "usb", render_usb },
+	{ "bluetooth", render_bluetooth },
 	{ "battery", render_battery },
 	{ "clock", render_clock },
 	{ "tasks", render_tasks },
@@ -685,6 +695,8 @@ status_watch_init(void)
 void
 status_watch_set(fd_set *fds, int *maxfd)
 {
+	int btfd;
+
 	if (rtnlfd >= 0) {
 		FD_SET(rtnlfd, fds);
 		if (rtnlfd > *maxfd)
@@ -700,6 +712,12 @@ status_watch_set(fd_set *fds, int *maxfd)
 		if (genlfd > *maxfd)
 			*maxfd = genlfd;
 	}
+	btfd = blk_bt_bar_fd();
+	if (btfd >= 0) {
+		FD_SET(btfd, fds);
+		if (btfd > *maxfd)
+			*maxfd = btfd;
+	}
 }
 
 void
@@ -713,6 +731,9 @@ status_watch_run(const fd_set *fds)
 		watch_nl80211();
 	if (poke_wifi || poke_eth || poke_bat || poke_usb)
 		watch_flush();
+	/* Bluetooth worker result (or watchdog): runs every wake-up, <= 1s. */
+	if (blk_bt_bar_poll())
+		status_refresh(block_sig("bluetooth"));
 }
 
 const char *
